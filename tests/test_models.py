@@ -7,20 +7,16 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from skimp.detectors import detect_model_overkill
 from skimp.models import (
     Finding,
     ModelPricing,
     ModelTier,
-    NormalizedSpan,
-    NormalizedTrace,
     Severity,
     SkimpConfig,
     SpanCost,
     TraceAnalysis,
     WasteCategory,
 )
-from skimp.report import render_html_report, render_terminal_report
 
 
 def test_finding_and_trace_analysis_models() -> None:
@@ -145,16 +141,3 @@ def test_skimp_config_invalid_toml_raises_value_error(tmp_path: Path) -> None:
     bad_toml.write_text("daily_runs = [unclosed", encoding="utf-8")
     with pytest.raises(ValueError):
         SkimpConfig.from_toml(bad_toml)
-
-
-def test_detector_and_report_stubs_raise_not_implemented(tmp_path: Path) -> None:
-    trace = NormalizedTrace(
-        trace_id="t1",
-        spans=[NormalizedSpan(trace_id="t1", span_id="s1", name="root")],
-    )
-    with pytest.raises(NotImplementedError):
-        detect_model_overkill(trace)
-    with pytest.raises(NotImplementedError):
-        render_terminal_report([])
-    with pytest.raises(NotImplementedError):
-        render_html_report([], tmp_path / "report.html")

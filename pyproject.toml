@@ -6,6 +6,7 @@ build-backend = "hatchling.build"
 name = "skimp"
 version = "0.1.0"
 description = "Local, privacy-first CLI profiler for OpenTelemetry and MLflow AI agent traces."
+readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.11"
 keywords = ["opentelemetry", "mlflow", "llm", "agents", "observability", "tokens", "cost"]

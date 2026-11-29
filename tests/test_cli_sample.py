@@ -67,17 +67,26 @@ def test_generate_sample_creates_valid_otlp_trace_with_expected_patterns(tmp_pat
     assert router.output_tokens < 50
 
 
-def test_analyze_computes_cost_and_monthly_projection(tmp_path: Path) -> None:
+def test_analyze_computes_cost_findings_and_writes_html_report(tmp_path: Path) -> None:
     sample_file = tmp_path / "sample.json"
+    html_file = tmp_path / "report.html"
     gen_result = runner.invoke(app, ["generate-sample", "--out", str(sample_file)])
     assert gen_result.exit_code == 0
 
-    result = runner.invoke(app, ["analyze", str(sample_file), "--daily-runs", "2000"])
+    result = runner.invoke(
+        app,
+        ["analyze", str(sample_file), "--daily-runs", "2000", "--html", str(html_file)],
+    )
     assert result.exit_code == 0, result.output
-    assert "Cost Summary" in result.output
+    assert "Cost & Savings Summary" in result.output
+    assert "Ranked Waste Findings" in result.output
     assert "2,000/day" in result.output
     assert "claude-opus-4-6" in result.output
     assert "gpt-4o" in result.output
+    assert html_file.exists()
+    html_text = html_file.read_text(encoding="utf-8")
+    assert "Join Pro Waitlist" in html_text
+    assert "context_snowball" in html_text
 
 
 def test_analyze_uses_custom_config_for_future_model(tmp_path: Path) -> None:
