@@ -67,12 +67,44 @@ def test_generate_sample_creates_valid_otlp_trace_with_expected_patterns(tmp_pat
     assert router.output_tokens < 50
 
 
-def test_analyze_placeholder_exits_cleanly(tmp_path: Path) -> None:
-    trace_file = tmp_path / "trace.json"
-    trace_file.write_text("{}", encoding="utf-8")
+def test_analyze_computes_cost_and_monthly_projection(tmp_path: Path) -> None:
+    sample_file = tmp_path / "sample.json"
+    gen_result = runner.invoke(app, ["generate-sample", "--out", str(sample_file)])
+    assert gen_result.exit_code == 0
+
+    result = runner.invoke(app, ["analyze", str(sample_file), "--daily-runs", "2000"])
+    assert result.exit_code == 0, result.output
+    assert "Cost Summary" in result.output
+    assert "2,000/day" in result.output
+    assert "claude-opus-4-6" in result.output
+    assert "gpt-4o" in result.output
+
+
+def test_analyze_uses_custom_config_for_future_model(tmp_path: Path) -> None:
+    trace_file = tmp_path / "future.json"
+    trace_file.write_text(
+        '{"spans": [{"traceId": "t1", "spanId": "s1", "name": "future", '
+        '"attributes": {"gen_ai.request.model": "future-x1", '
+        '"gen_ai.usage.input_tokens": 1000000, "gen_ai.usage.output_tokens": 1000000}}]}',
+        encoding="utf-8",
+    )
+    cfg_file = tmp_path / "skimp.toml"
+    cfg_file.write_text(
+        '[models."future-x1"]\ninput_per_1m = 2.0\noutput_per_1m = 8.0\n',
+        encoding="utf-8",
+    )
+
     result = runner.invoke(
         app,
-        ["analyze", str(trace_file), "--daily-runs", "500", "--html", str(tmp_path / "out.html")],
+        ["analyze", str(trace_file), "--config", str(cfg_file), "--daily-runs", "10"],
     )
     assert result.exit_code == 0, result.output
-    assert "Bolts 03" in result.output
+    assert "$10.00" in result.output
+    assert "$3,000.00" in result.output
+
+
+def test_analyze_invalid_trace_exits_nonzero(tmp_path: Path) -> None:
+    missing = tmp_path / "missing.json"
+    result = runner.invoke(app, ["analyze", str(missing)])
+    assert result.exit_code == 1
+    assert "Error:" in result.output

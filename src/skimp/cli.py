@@ -12,6 +12,9 @@ from rich.panel import Panel
 from rich.table import Table
 
 from skimp import __version__
+from skimp.detectors.cost_estimator import estimate_trace_cost, project_monthly_cost
+from skimp.models import SkimpConfig, TraceParseError
+from skimp.parsers.otel import parse_trace_file
 
 app = typer.Typer(
     name="skimp",
@@ -298,6 +301,16 @@ def generate_sample(
     )
 
 
+def _format_usd(amount: float) -> str:
+    if amount == 0:
+        return "$0.00"
+    if amount < 0.01:
+        return f"${amount:.6f}".rstrip("0").rstrip(".")
+    if amount < 1.0:
+        return f"${amount:.4f}"
+    return f"${amount:,.2f}"
+
+
 @app.command("analyze")
 def analyze(
     trace_file: Annotated[
@@ -312,23 +325,99 @@ def analyze(
         ),
     ] = None,
     daily_runs: Annotated[
-        int,
+        int | None,
         typer.Option(
             "--daily-runs",
             min=1,
+            show_default="1000 (or config)",
             help="Estimated daily agent runs for projected monthly spend.",
         ),
-    ] = 1000,
+    ] = None,
+    config_path: Annotated[
+        Path | None,
+        typer.Option(
+            "--config",
+            help="Path to a TOML config file with custom model pricing.",
+        ),
+    ] = None,
 ) -> None:
-    """Analyze an OTel/MLflow trace for structural token waste (pipeline wired in Bolt 06)."""
-    details = (
-        f"Trace: [bold]{trace_file}[/bold] | daily_runs={daily_runs}"
-        + (f" | html={html}" if html else "")
-    )
-    console.print(
-        Panel(
-            f"{details}\n\nAnalysis detectors and report rendering will be wired in Bolts 03–06.",
-            title="[bold yellow]skimp analyze (Preview)[/bold yellow]",
-            border_style="yellow",
+    """Analyze an OTel/MLflow trace for cost and structural token waste."""
+    try:
+        config = SkimpConfig.from_toml(config_path) if config_path else SkimpConfig.discover()
+        traces = parse_trace_file(trace_file)
+    except (OSError, ValueError, TraceParseError) as exc:
+        console.print(f"[bold red]Error:[/bold red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    effective_daily_runs = daily_runs if daily_runs is not None else config.daily_runs
+    total_all_traces = 0.0
+
+    for trace in traces:
+        span_costs, trace_cost = estimate_trace_cost(
+            trace,
+            config=config,
+            daily_runs=effective_daily_runs,
         )
-    )
+        total_all_traces += trace_cost
+        monthly_cost = project_monthly_cost(trace_cost, daily_runs=effective_daily_runs)
+
+        table = Table(
+            title=f"Trace {trace.trace_id} ({trace.source_format})",
+            show_lines=False,
+        )
+        table.add_column("Span", style="bold", overflow="fold")
+        table.add_column("Operation")
+        table.add_column("Model", no_wrap=True)
+        table.add_column("Input", justify="right")
+        table.add_column("Cached", justify="right")
+        table.add_column("Output", justify="right")
+        table.add_column("Cost", justify="right", style="green", no_wrap=True)
+
+        unpriced_models: list[str] = []
+        for span, sc in zip(trace.spans, span_costs, strict=True):
+            if not sc.model and sc.input_tokens == 0 and sc.output_tokens == 0:
+                continue
+            if sc.model and not sc.pricing_found and sc.model not in unpriced_models:
+                unpriced_models.append(sc.model)
+            cost_label = (
+                _format_usd(sc.cost_usd) if sc.pricing_found else "[yellow]unpriced[/yellow]"
+            )
+            table.add_row(
+                span.name,
+                span.operation or "-",
+                sc.model or "-",
+                f"{sc.input_tokens:,}",
+                f"{sc.cached_tokens:,}",
+                f"{sc.output_tokens:,}",
+                cost_label,
+            )
+
+        console.print(table)
+
+        summary = Table(show_header=False, box=None, padding=(0, 2))
+        summary.add_row("[bold]Total Spans[/bold]", str(len(trace.spans)))
+        summary.add_row("[bold]Trace Cost[/bold]", _format_usd(trace_cost))
+        summary.add_row(
+            f"[bold]Projected Monthly (@ {effective_daily_runs:,}/day)[/bold]",
+            f"[bold cyan]{_format_usd(monthly_cost)}[/bold cyan]",
+        )
+        if unpriced_models:
+            summary.add_row(
+                "[bold yellow]Unpriced Models[/bold yellow]",
+                ", ".join(unpriced_models) + " (configure in skimp.toml)",
+            )
+        if html:
+            summary.add_row(
+                "[bold yellow]HTML Report[/bold yellow]",
+                f"{html} (full HTML export & waste detectors coming in Bolts 05–06)",
+            )
+
+        console.print(Panel(summary, title="[bold]Cost Summary[/bold]", border_style="cyan"))
+
+    if len(traces) > 1:
+        total_monthly = project_monthly_cost(total_all_traces, daily_runs=effective_daily_runs)
+        console.print(
+            f"[bold]Combined ({len(traces)} traces):[/bold] "
+            f"{_format_usd(total_all_traces)}/run | "
+            f"{_format_usd(total_monthly)}/mo (@ {effective_daily_runs:,}/day)"
+        )

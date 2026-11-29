@@ -11,7 +11,6 @@ from skimp.detectors import (
     detect_context_snowball,
     detect_model_overkill,
     detect_retry_loops,
-    estimate_trace_cost,
 )
 from skimp.models import (
     Finding,
@@ -157,8 +156,6 @@ def test_detector_and_report_stubs_raise_not_implemented(tmp_path: Path) -> None
         trace_id="t1",
         spans=[NormalizedSpan(trace_id="t1", span_id="s1", name="root")],
     )
-    with pytest.raises(NotImplementedError):
-        estimate_trace_cost(trace)
     with pytest.raises(NotImplementedError):
         detect_context_snowball(trace)
     with pytest.raises(NotImplementedError):
