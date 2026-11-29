@@ -7,11 +7,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from skimp.detectors import (
-    detect_context_snowball,
-    detect_model_overkill,
-    detect_retry_loops,
-)
+from skimp.detectors import detect_model_overkill
 from skimp.models import (
     Finding,
     ModelPricing,
@@ -156,10 +152,6 @@ def test_detector_and_report_stubs_raise_not_implemented(tmp_path: Path) -> None
         trace_id="t1",
         spans=[NormalizedSpan(trace_id="t1", span_id="s1", name="root")],
     )
-    with pytest.raises(NotImplementedError):
-        detect_context_snowball(trace)
-    with pytest.raises(NotImplementedError):
-        detect_retry_loops(trace)
     with pytest.raises(NotImplementedError):
         detect_model_overkill(trace)
     with pytest.raises(NotImplementedError):
